@@ -80,6 +80,27 @@ PluginComponent {
         return cdText + " · " + j.departure
     }
 
+    function connectionUrl(j) {
+        if (!j || !j.departureTs || !root.fromStation || !root.toStation)
+            return ""
+        const d = new Date(j.departureTs)
+        if (isNaN(d.getTime()))
+            return ""
+        const pad = function (n) { return (n < 10 ? "0" : "") + n }
+        const date = pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear()
+        const time = pad(d.getHours()) + ":" + pad(d.getMinutes())
+        return "https://fahrplan.oebb.at/webapp/?"
+            + "S=" + encodeURIComponent(root.fromStation.name || "")
+            + "&Z=" + encodeURIComponent(root.toStation.name || "")
+            + "&date=" + date + "&time=" + time + "&timeSel=1"
+    }
+
+    function openConnection(j) {
+        const url = root.connectionUrl(j)
+        if (url)
+            Qt.openUrlExternally(url)
+    }
+
     // ---- Helpers ----
 
     function lineColor(name, product) {
@@ -487,6 +508,9 @@ PluginComponent {
                                     width: connCol.width
                                     spacing: Theme.spacingXS
 
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: root.openConnection(_journeyRow.modelData) }
+
                                     Row {
                                         spacing: Theme.spacingXS
 
@@ -526,6 +550,13 @@ PluginComponent {
                                             color: Theme.surfaceVariantText
                                             font.pixelSize: Theme.fontSizeSmall
                                             anchors.verticalCenter: parent.verticalCenter
+                                        }
+                                        DankIcon {
+                                            name: "open_in_new"
+                                            size: Theme.iconSizeSmall
+                                            color: Theme.surfaceVariantText
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            visible: root.fromStation !== null && root.toStation !== null
                                         }
                                     }
 
