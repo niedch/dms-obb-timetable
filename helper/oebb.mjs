@@ -61,6 +61,22 @@ function departureList (response) {
   return response?.departures ?? []
 }
 
+// Most stops accept a 30-entry board. A few station nodes (e.g. the U-Bahn
+// platform group "Wien Hbf (U)") make the HCI backend reject that size with a
+// generic "request failed", so retry once with a smaller board. Rate limiting
+// is never retried, since that only makes things worse.
+const DEPARTURES_OPTIONS = { duration: 60, results: 30 }
+const DEPARTURES_FALLBACK_OPTIONS = { duration: 60, results: 10 }
+
+async function fetchDepartures (id) {
+  try {
+    return await hafas.departures(id, DEPARTURES_OPTIONS)
+  } catch (err) {
+    if (describeError(err).rateLimited) throw err
+    return hafas.departures(id, DEPARTURES_FALLBACK_OPTIONS)
+  }
+}
+
 async function commandDepartures (ids) {
   if (ids.length === 0) {
     const err = new Error('departures requires at least one station id')
@@ -68,9 +84,7 @@ async function commandDepartures (ids) {
     throw err
   }
 
-  const settled = await Promise.allSettled(
-    ids.map(id => hafas.departures(id, { duration: 60, results: 30 }))
-  )
+  const settled = await Promise.allSettled(ids.map(fetchDepartures))
 
   const stations = settled.map((outcome, i) => {
     const id = ids[i]

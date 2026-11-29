@@ -10,15 +10,15 @@ QtObject {
             done({ title: "ÖBB Timetable not found", details: "The plugin directory could not be resolved." })
             return
         }
-        const helper = base + "/helper/oebb.mjs"
+        const helper = base + "/helper/oebb.bundle.mjs"
         Proc.runCommand("oebbTimetable.depCheck", ["node", helper, "health"], function (stdout, exitCode) {
             if (exitCode === 0) {
                 done(null)
                 return
             }
             done({
-                title: "Node.js + oebb-hafas required",
-                details: "This plugin needs Node.js on your PATH and the 'oebb-hafas' package installed in the plugin directory. Run `npm install` in the plugin directory."
+                title: "Node.js required",
+                details: "This plugin needs Node.js on your PATH."
             })
         }, 0, 15000)
     }

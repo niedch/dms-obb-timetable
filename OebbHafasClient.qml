@@ -2,9 +2,9 @@ import QtQuick
 import qs.Common
 import qs.Services
 
-// Async wrapper around the Node sidecar (helper/oebb.mjs).
+// Async wrapper around the Node sidecar (helper/oebb.bundle.mjs).
 //
-// Every call shells out to `node helper/oebb.mjs <command> [...args]`, which
+// Every call shells out to `node helper/oebb.bundle.mjs <command> [...args]`, which
 // prints exactly one line of JSON and sets the exit code. Callbacks follow the
 // node style: cb(err) on failure, cb(null, payload) on success.
 //
@@ -21,7 +21,7 @@ QtObject {
     // throws at load time.
     readonly property string scriptPath: {
         const base = PluginService.getPluginPath("oebbTimetable")
-        return base ? base + "/helper/oebb.mjs" : ""
+        return base ? base + "/helper/oebb.bundle.mjs" : ""
     }
 
     property int _seq: 0
