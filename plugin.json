@@ -1,0 +1,16 @@
+{
+  "id": "oebbTimetable",
+  "name": "ÖBB Timetable",
+  "description": "Track ÖBB / Austrian public transit departure times",
+  "version": "1.0.0",
+  "author": "nic",
+  "icon": "train",
+  "type": "widget",
+  "capabilities": ["dankbar-widget"],
+  "component": "./OebbTimetable.qml",
+  "settings": "./OebbTimetableSettings.qml",
+  "startupCheck": "./StartupCheck.qml",
+  "requires_dms": ">=2.0.0",
+  "dependencies": ["node"],
+  "permissions": ["network", "process", "settings_read", "settings_write"]
+}
