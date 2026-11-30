@@ -951,7 +951,7 @@ PluginSettings {
 
                         StyledText {
                             width: parent.width
-                            text: "Start"
+                            text: "Start show time"
                             color: Theme.surfaceText
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Font.Bold
@@ -971,7 +971,7 @@ PluginSettings {
 
                         StyledText {
                             width: parent.width
-                            text: "End"
+                            text: "End show time"
                             color: Theme.surfaceText
                             font.pixelSize: Theme.fontSizeSmall
                             font.weight: Font.Bold
