@@ -161,6 +161,7 @@ PluginComponent {
 
             Row {
                 id: hpill
+                visible: !root._pillEmpty
                 spacing: Theme.spacingS
 
                 DankIcon {
@@ -268,6 +269,7 @@ PluginComponent {
 
             Column {
                 id: vpill
+                visible: !root._pillEmpty
                 spacing: Theme.spacingXXS
                 DankIcon {
                     name: "train"
