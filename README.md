@@ -6,6 +6,10 @@ Requires **DMS >= 2.0.0** and **node** on your `PATH`.
 
 ## Screenshots
 
+<img width="430" height="466" alt="screenshot_2026-11-30_08-35-38" src="https://github.com/user-attachments/assets/628b1faf-86fe-4e08-8de6-e85040701385" /><img width="1089" height="927" alt="screenshot_2026-11-30_08-37-24" src="https://github.com/user-attachments/assets/9720e018-6c6c-4a2d-93f4-00709b527b8f" />
+
+
+
 ## Features
 
 - Two display modes, selectable in Settings:
