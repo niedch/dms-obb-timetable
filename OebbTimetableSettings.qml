@@ -32,6 +32,56 @@ PluginSettings {
 
     readonly property bool connectionMode: modeSelector.value === "connection"
 
+    property var connections: []
+
+    onPluginServiceChanged: {
+        if (root.pluginService !== null)
+            root.loadConnections()
+    }
+
+    function loadConnections() {
+        try {
+            root.connections = JSON.parse(root.loadValue("connectionsJson", "[]"))
+        } catch (e) {
+            root.connections = []
+        }
+        if (!Array.isArray(root.connections))
+            root.connections = []
+    }
+
+    function saveConnections() {
+        root.saveValue("connectionsJson", JSON.stringify(root.connections))
+    }
+
+    function addConnection() {
+        const next = root.connections.slice()
+        next.push({ id: "c" + Date.now(), from: null, to: null, start: "06:00", end: "09:00" })
+        root.connections = next
+        root.saveConnections()
+    }
+
+    function removeConnection(id) {
+        root.connections = root.connections.filter(function (c) { return c.id !== id })
+        root.saveConnections()
+    }
+
+    function updateConnection(id, patch) {
+        const next = root.connections.slice()
+        for (let i = 0; i < next.length; i++) {
+            if (next[i].id === id) {
+                next[i] = Object.assign({}, next[i], patch)
+                break
+            }
+        }
+        root.connections = next
+        root.saveConnections()
+    }
+
+    Component.onCompleted: {
+        picker.loadValue()
+        root.loadConnections()
+    }
+
     SelectionSetting {
         id: modeSelector
         settingKey: "mode"
@@ -576,7 +626,7 @@ PluginSettings {
 
         StyledText {
             width: connectionSection.width
-            text: "Connection"
+            text: "Connections"
             font.pixelSize: Theme.fontSizeLarge
             font.weight: Font.Bold
             color: Theme.surfaceText
@@ -584,117 +634,122 @@ PluginSettings {
 
         StyledText {
             width: connectionSection.width
-            text: "Pick a From and a To station to show the next connections between them."
+            text: "Each connection is shown during its time window. Leave a gap and nothing is shown in between."
             color: Theme.surfaceVariantText
             font.pixelSize: Theme.fontSizeSmall
             wrapMode: Text.WordWrap
         }
 
-        ConnectionPointPicker {
-            label: "From"
-            storageKey: "fromStationJson"
+        Repeater {
+            model: root.connections
+            delegate: ConnectionEntry {
+                width: connectionSection.width
+            }
         }
-        ConnectionPointPicker {
-            label: "To"
-            storageKey: "toStationJson"
+
+        Rectangle {
+            width: connectionSection.width
+            implicitHeight: Math.max(40, _addRow.implicitHeight + Theme.spacingS * 2)
+            radius: Theme.cornerRadius
+            color: _addMouse.containsMouse ? Theme.surfaceHover : Theme.surfaceContainerHigh
+
+            Row {
+                id: _addRow
+                anchors.centerIn: parent
+                spacing: Theme.spacingS
+
+                DankIcon {
+                    name: "add"
+                    size: Theme.iconSizeSmall
+                    color: Theme.primary
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
+                StyledText {
+                    text: "Add connection"
+                    color: Theme.primary
+                    font.pixelSize: Theme.fontSizeSmall
+                    font.weight: Font.Medium
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+
+            MouseArea {
+                id: _addMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.addConnection()
+            }
         }
     }
 
-    component ConnectionPointPicker: Column {
-        id: pointPicker
+    component StationPicker: Column {
+        id: stationPicker
+
         property string label: ""
         property var value: null
-        property string storageKey: ""
         property string searchText: ""
         property var searchResults: []
         property bool searching: false
 
+        signal picked(var station)
+        signal cleared
+
         width: parent ? parent.width : 400
-        spacing: Theme.spacingXS
+        spacing: Theme.spacingXXS
 
         OebbHafasClient {
-            id: pointClient
+            id: stationClient
         }
 
         Timer {
-            id: pointSearchTimer
+            id: stationSearchTimer
             interval: 300
             repeat: false
-            onTriggered: pointPicker.doSearch()
-        }
-
-        function loadStored() {
-            try {
-                pointPicker.value = JSON.parse(root.loadValue(storageKey, "null") || "null")
-            } catch (e) {
-                pointPicker.value = null
-            }
+            onTriggered: stationPicker.doSearch()
         }
 
         function doSearch() {
-            const q = pointPicker.searchText.trim()
+            const q = stationPicker.searchText.trim()
             if (q.length < 2) {
-                pointPicker.searching = false
-                pointPicker.searchResults = []
+                stationPicker.searching = false
+                stationPicker.searchResults = []
                 return
             }
-            pointPicker.searching = true
+            stationPicker.searching = true
             try {
-                pointClient.locations(q, function(err, results) {
+                stationClient.locations(q, function(err, results) {
                     try {
-                        if (!pointPicker) return
+                        if (!stationPicker) return
                         // Ignore responses for a query the user has already changed.
-                        if (pointPicker.searchText.trim() !== q) return
-                        pointPicker.searching = false
-                        pointPicker.searchResults = err ? [] : (results || [])
+                        if (stationPicker.searchText.trim() !== q) return
+                        stationPicker.searching = false
+                        stationPicker.searchResults = err ? [] : (results || [])
                     } catch (e) {
-                        // pointPicker was destroyed while the request was in flight
+                        // stationPicker was destroyed while the request was in flight
                     }
                 })
             } catch (e) {
-                pointPicker.searching = false
-                pointPicker.searchResults = []
+                stationPicker.searching = false
+                stationPicker.searchResults = []
             }
         }
 
         function choose(result) {
             if (!result) return
-            const picked = { id: result.id, name: result.name }
-            pointPicker.value = picked
-            root.saveValue(storageKey, JSON.stringify(picked))
-            pointSearchTimer.stop()
-            pointPicker.searchText = ""
-            pointPicker.searchResults = []
-            pointPicker.searching = false
-            pointField.text = ""
-        }
-
-        function clearValue() {
-            pointPicker.value = null
-            root.saveValue(storageKey, "null")
-        }
-
-        Component.onCompleted: pointPicker.loadStored()
-
-        // The settings host assigns pluginService after the children are built,
-        // so reload once it becomes available and whenever stored data changes.
-        readonly property bool settingsReady: root.pluginService !== null
-        onSettingsReadyChanged: {
-            if (settingsReady)
-                pointPicker.loadStored()
-        }
-
-        Connections {
-            target: root.pluginService
-            function onPluginDataChanged(changedPluginId) {
-                if (changedPluginId === root.pluginId)
-                    pointPicker.loadStored()
-            }
+            stationSearchTimer.stop()
+            stationPicker.searchText = ""
+            stationPicker.searchResults = []
+            stationPicker.searching = false
+            stationField.text = ""
+            stationPicker.picked({ id: result.id, name: result.name })
         }
 
         StyledText {
-            width: pointPicker.width
-            text: pointPicker.label
+            visible: stationPicker.label !== ""
+            width: stationPicker.width
+            text: stationPicker.label
             color: Theme.surfaceText
             font.pixelSize: Theme.fontSizeSmall
             font.weight: Font.Bold
@@ -702,15 +757,15 @@ PluginSettings {
 
         // Currently selected station
         Rectangle {
-            width: pointPicker.width
-            implicitHeight: Math.max(38, _selectedRow.implicitHeight + Theme.spacingXS * 2)
+            width: stationPicker.width
+            implicitHeight: Math.max(38, _stationSelectedRow.implicitHeight + Theme.spacingXS * 2)
             radius: Theme.cornerRadius
             color: Theme.surfaceContainerHigh
 
             Row {
-                id: _selectedRow
+                id: _stationSelectedRow
                 anchors.left: parent.left
-                anchors.right: _clearBtn.left
+                anchors.right: _stationClearBtn.left
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: Theme.spacingM
                 anchors.rightMargin: Theme.spacingS
@@ -719,14 +774,15 @@ PluginSettings {
                 DankIcon {
                     name: "place"
                     size: Theme.iconSizeSmall
-                    color: pointPicker.value ? Theme.primary : Theme.surfaceVariantText
+                    color: stationPicker.value ? Theme.primary : Theme.surfaceVariantText
                     anchors.verticalCenter: parent.verticalCenter
                 }
+
                 StyledText {
-                    width: Math.min(implicitWidth, pointPicker.width - Theme.spacingM * 3)
-                    text: pointPicker.value && pointPicker.value.name
-                        ? pointPicker.value.name : "Not set"
-                    color: pointPicker.value ? Theme.surfaceText : Theme.surfaceVariantText
+                    width: Math.min(implicitWidth, stationPicker.width - Theme.spacingM * 3)
+                    text: stationPicker.value && stationPicker.value.name
+                        ? stationPicker.value.name : "Not set"
+                    color: stationPicker.value ? Theme.surfaceText : Theme.surfaceVariantText
                     font.pixelSize: Theme.fontSizeSmall
                     elide: Text.ElideRight
                     wrapMode: Text.NoWrap
@@ -735,44 +791,46 @@ PluginSettings {
             }
 
             Rectangle {
-                id: _clearBtn
-                visible: pointPicker.value !== null
+                id: _stationClearBtn
+                visible: stationPicker.value !== null
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.spacingS
                 anchors.verticalCenter: parent.verticalCenter
                 width: 28; height: 28; radius: width / 2
-                color: _clearMouse.containsMouse ? Theme.errorHover : "transparent"
+                color: _stationClearMouse.containsMouse ? Theme.errorHover : "transparent"
+
                 DankIcon {
                     name: "close"
                     size: Theme.iconSizeSmall
                     color: Theme.error
                     anchors.centerIn: parent
                 }
+
                 MouseArea {
-                    id: _clearMouse
+                    id: _stationClearMouse
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: pointPicker.clearValue()
+                    onClicked: stationPicker.cleared()
                 }
             }
         }
 
         DankTextField {
-            id: pointField
-            width: pointPicker.width
+            id: stationField
+            width: stationPicker.width
             placeholderText: "Search station..."
             leftIconName: "search"
             showClearButton: true
             onTextEdited: {
-                pointPicker.searchText = text
-                pointSearchTimer.restart()
+                stationPicker.searchText = text
+                stationSearchTimer.restart()
             }
         }
 
         StyledText {
-            visible: pointPicker.searching
-            width: pointPicker.width
+            visible: stationPicker.searching
+            width: stationPicker.width
             text: "Searching…"
             color: Theme.surfaceVariantText
             font.pixelSize: Theme.fontSizeSmall
@@ -780,29 +838,29 @@ PluginSettings {
         }
 
         Repeater {
-            model: pointPicker.searchResults
+            model: stationPicker.searchResults
             delegate: Rectangle {
-                id: _pointResult
+                id: _stationResult
                 required property var modelData
                 readonly property var stationData: modelData
 
-                width: pointPicker.width
-                implicitHeight: Math.max(38, _pointRow.implicitHeight + Theme.spacingXS * 2)
+                width: stationPicker.width
+                implicitHeight: Math.max(38, _stationRow.implicitHeight + Theme.spacingXS * 2)
                 radius: Theme.cornerRadius
-                color: _pointMouse.containsMouse ? Theme.surfaceHover : "transparent"
+                color: _stationResultMouse.containsMouse ? Theme.surfaceHover : "transparent"
 
                 Row {
-                    id: _pointRow
+                    id: _stationRow
                     anchors.left: parent.left
-                    anchors.right: _pointAddIcon.left
+                    anchors.right: _stationAddIcon.left
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.leftMargin: Theme.spacingS
                     anchors.rightMargin: Theme.spacingS
                     spacing: Theme.spacingS
 
                     StyledText {
-                        width: Math.min(implicitWidth, _pointResult.width - Theme.spacingM * 3)
-                        text: _pointResult.stationData.name
+                        width: Math.min(implicitWidth, _stationResult.width - Theme.spacingM * 3)
+                        text: _stationResult.stationData.name
                         color: Theme.surfaceText
                         font.pixelSize: Theme.fontSizeSmall
                         elide: Text.ElideRight
@@ -812,7 +870,7 @@ PluginSettings {
                 }
 
                 DankIcon {
-                    id: _pointAddIcon
+                    id: _stationAddIcon
                     anchors.right: parent.right
                     anchors.rightMargin: Theme.spacingM
                     anchors.verticalCenter: parent.verticalCenter
@@ -822,23 +880,136 @@ PluginSettings {
                 }
 
                 MouseArea {
-                    id: _pointMouse
+                    id: _stationResultMouse
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: pointPicker.choose(_pointResult.stationData)
+                    onClicked: stationPicker.choose(_stationResult.stationData)
                 }
             }
         }
 
         StyledText {
-            visible: !pointPicker.searching && pointPicker.searchText.trim().length >= 2
-                && pointPicker.searchResults.length === 0
-            width: pointPicker.width
+            visible: !stationPicker.searching && stationPicker.searchText.trim().length >= 2
+                && stationPicker.searchResults.length === 0
+            width: stationPicker.width
             text: "No stations found"
             color: Theme.surfaceVariantText
             font.pixelSize: Theme.fontSizeSmall
             horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
+    component ConnectionEntry: Column {
+        id: entryRoot
+
+        required property var modelData
+        readonly property var entry: modelData
+
+        width: parent ? parent.width : 400
+        spacing: Theme.spacingS
+
+        Rectangle {
+            id: _entryCard
+            width: entryRoot.width
+            implicitHeight: _entryCol.implicitHeight + Theme.spacingM * 2
+            radius: Theme.cornerRadius
+            color: Theme.surfaceContainerHigh
+
+            Column {
+                id: _entryCol
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.leftMargin: Theme.spacingM
+                anchors.topMargin: Theme.spacingM
+                width: _entryCard.width - Theme.spacingM * 2 - 32
+                spacing: Theme.spacingS
+
+                StationPicker {
+                    width: _entryCol.width
+                    label: "From"
+                    value: entryRoot.entry.from
+                    onPicked: st => root.updateConnection(entryRoot.entry.id, { from: st })
+                    onCleared: root.updateConnection(entryRoot.entry.id, { from: null })
+                }
+
+                StationPicker {
+                    width: _entryCol.width
+                    label: "To"
+                    value: entryRoot.entry.to
+                    onPicked: st => root.updateConnection(entryRoot.entry.id, { to: st })
+                    onCleared: root.updateConnection(entryRoot.entry.id, { to: null })
+                }
+
+                Row {
+                    width: _entryCol.width
+                    spacing: Theme.spacingS
+
+                    Column {
+                        width: (_entryCol.width - Theme.spacingS) / 2
+                        spacing: Theme.spacingXXS
+
+                        StyledText {
+                            width: parent.width
+                            text: "Start"
+                            color: Theme.surfaceText
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Bold
+                        }
+
+                        DankTextField {
+                            width: parent.width
+                            text: entryRoot.entry.start || ""
+                            placeholderText: "HH:MM"
+                            onEditingFinished: root.updateConnection(entryRoot.entry.id, { start: text })
+                        }
+                    }
+
+                    Column {
+                        width: (_entryCol.width - Theme.spacingS) / 2
+                        spacing: Theme.spacingXXS
+
+                        StyledText {
+                            width: parent.width
+                            text: "End"
+                            color: Theme.surfaceText
+                            font.pixelSize: Theme.fontSizeSmall
+                            font.weight: Font.Bold
+                        }
+
+                        DankTextField {
+                            width: parent.width
+                            text: entryRoot.entry.end || ""
+                            placeholderText: "HH:MM"
+                            onEditingFinished: root.updateConnection(entryRoot.entry.id, { end: text })
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                id: _entryRemoveBtn
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: Theme.spacingS
+                width: 28; height: 28; radius: width / 2
+                color: _entryRemoveMouse.containsMouse ? Theme.errorHover : "transparent"
+
+                DankIcon {
+                    name: "close"
+                    size: Theme.iconSizeSmall
+                    color: Theme.error
+                    anchors.centerIn: parent
+                }
+
+                MouseArea {
+                    id: _entryRemoveMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.removeConnection(entryRoot.entry.id)
+                }
+            }
         }
     }
 }

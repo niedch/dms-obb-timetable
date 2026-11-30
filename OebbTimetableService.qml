@@ -34,8 +34,10 @@ Item {
     // ---- Connection mode ----
     // "departures" | "connection"
     property string mode: "departures"
-    property var fromStation: null   // { id, name }
-    property var toStation: null     // { id, name }
+    // [{ id, from: { id, name }, to: { id, name }, start: "HH:MM", end: "HH:MM" }]
+    property var connections: []
+    // The connection whose [start, end) window contains the current time.
+    property var activeConnection: null
     // [{ departure, plannedDeparture, delayed, arrival, durationMin, transfers,
     //    departureTs, legs: [{ line, product, mode, direction, from, to, departure, arrival, walking }] }]
     property var journeys: []
@@ -51,22 +53,19 @@ Item {
     }
 
     // Called by every PluginComponent instance when its settings change.
-    function configure(stops, intervalMs, mode, fromStation, toStation) {
+    function configure(stops, intervalMs, mode, connections) {
         root.trackedStops = stops || []
         const ms = parseInt(intervalMs)
         root.pollMs = Math.max(30000, isNaN(ms) ? 60000 : ms)
 
         const newMode = (mode === "connection") ? "connection" : "departures"
         if (newMode !== root.mode) {
-            // Clear the model that no longer applies so stale data can't blink/display.
-            if (newMode === "connection")
-                root.departuresByStation = []
-            else
-                root.journeys = []
+            root.departuresByStation = []
+            root.journeys = []
+            root.activeConnection = null
         }
         root.mode = newMode
-        root.fromStation = fromStation || null
-        root.toStation = toStation || null
+        root.connections = Array.isArray(connections) ? connections : []
         settingsDebounce.restart()
     }
 
@@ -125,6 +124,59 @@ Item {
 
     function _sortValue(countdown) {
         return (countdown === null || countdown === undefined) ? 1e9 : countdown
+    }
+
+    // "HH:MM" -> minutes since midnight, or null if malformed.
+    function _timeToMin(hhmm) {
+        if (typeof hhmm !== "string")
+            return null
+        const m = hhmm.match(/^(\d{1,2}):(\d{2})$/)
+        if (!m)
+            return null
+        const h = parseInt(m[1], 10)
+        const mi = parseInt(m[2], 10)
+        if (h < 0 || h > 23 || mi < 0 || mi > 59)
+            return null
+        return h * 60 + mi
+    }
+
+    // First connection whose [start, end) window contains now; else null.
+    function _activeConnection() {
+        const now = new Date()
+        const nowMin = now.getHours() * 60 + now.getMinutes()
+        for (let i = 0; i < root.connections.length; i++) {
+            const c = root.connections[i]
+            if (!c || !c.from || !c.to || !c.from.id || !c.to.id)
+                continue
+            const s = root._timeToMin(c.start)
+            const e = root._timeToMin(c.end)
+            if (s === null || e === null)
+                continue
+            if (nowMin >= s && nowMin < e)
+                return c
+        }
+        return null
+    }
+
+    // Recompute the active connection on a short cadence so window start/end
+    // boundaries are reflected promptly without a full poll. Only fetches when
+    // the active connection actually changed.
+    function _syncActive() {
+        if (root.mode !== "connection")
+            return
+        const active = root._activeConnection()
+        const prevId = root.activeConnection ? root.activeConnection.id : null
+        const newId = active ? active.id : null
+        if (newId === prevId)
+            return
+        root.activeConnection = active
+        if (!active) {
+            root.journeys = []
+            root.lastError = ""
+        } else {
+            root._lastFetchMs = 0
+            root.refresh()
+        }
     }
 
     function _copyLists(src) {
@@ -382,15 +434,15 @@ Item {
     }
 
     function _refreshConnection() {
-        const from = root.fromStation
-        const to = root.toStation
-        if (!from || !to || !from.id || !to.id) {
+        const active = root._activeConnection()
+        root.activeConnection = active
+        if (!active || !active.from.id || !active.to.id) {
             root.journeys = []
             root.lastError = ""
             return
         }
         root._lastFetchMs = Date.now()
-        client.journeys(String(from.id), String(to.id), function (err, journeys) {
+        client.journeys(String(active.from.id), String(active.to.id), function (err, journeys) {
             try {
                 if (err) { root._handleError(err); return }
                 root.lastError = ""
@@ -411,6 +463,14 @@ Item {
         repeat: true
         running: true
         onTriggered: root.refresh()
+    }
+
+    Timer {
+        id: activeSync
+        interval: 30000
+        repeat: true
+        running: true
+        onTriggered: root._syncActive()
     }
 
     Timer {

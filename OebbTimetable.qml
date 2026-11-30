@@ -14,26 +14,27 @@ PluginComponent {
     }
     readonly property int pollMs: Math.max(30000, parseInt(pluginData.pollInterval || "60") * 1000)
     readonly property string mode: pluginData.mode === "connection" ? "connection" : "departures"
-    readonly property var fromStation: {
-        try { return JSON.parse(pluginData.fromStationJson || "null") }
-        catch (_) { return null }
-    }
-    readonly property var toStation: {
-        try { return JSON.parse(pluginData.toStationJson || "null") }
-        catch (_) { return null }
+    readonly property var connections: {
+        try { return JSON.parse(pluginData.connectionsJson || "[]") }
+        catch (_) { return [] }
     }
 
     // Push settings into the singleton whenever they change.
     // All screen instances share the same pluginData so the values are always identical.
     function _pushSettings() {
-        OebbTimetableService.configure(trackedStops, pollMs, mode, fromStation, toStation)
+        OebbTimetableService.configure(trackedStops, pollMs, mode, connections)
     }
     Component.onCompleted: _pushSettings()
     onTrackedStopsChanged: _pushSettings()
     onPollMsChanged: _pushSettings()
     onModeChanged: _pushSettings()
-    onFromStationChanged: _pushSettings()
-    onToStationChanged: _pushSettings()
+    onConnectionsChanged: _pushSettings()
+
+    // ---- Pill empty state ----
+    // In connection mode with no active time window there is nothing to show at
+    // all, so the bar pill collapses to zero size.
+    readonly property bool _pillEmpty: root.mode === "connection"
+        && OebbTimetableService.activeConnection === null
 
     // ---- Blink state for the "now" indicator ----
     // True while any displayed departure has countdown 0. The 500 ms timer only
@@ -81,7 +82,8 @@ PluginComponent {
     }
 
     function connectionUrl(j) {
-        if (!j || !j.departureTs || !root.fromStation || !root.toStation)
+        const active = OebbTimetableService.activeConnection
+        if (!j || !j.departureTs || !active || !active.from || !active.to)
             return ""
         const d = new Date(j.departureTs)
         if (isNaN(d.getTime()))
@@ -90,8 +92,8 @@ PluginComponent {
         const date = pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear()
         const time = pad(d.getHours()) + ":" + pad(d.getMinutes())
         return "https://fahrplan.oebb.at/webapp/?"
-            + "S=" + encodeURIComponent(root.fromStation.name || "")
-            + "&Z=" + encodeURIComponent(root.toStation.name || "")
+            + "S=" + encodeURIComponent(active.from.name || "")
+            + "&Z=" + encodeURIComponent(active.to.name || "")
             + "&date=" + date + "&time=" + time + "&timeSel=1"
     }
 
@@ -152,100 +154,106 @@ PluginComponent {
     // ---- Bar pills ----
 
     horizontalBarPill: Component {
-        Row {
-            id: hpill
-            spacing: Theme.spacingS
-
-            DankIcon {
-                name: "train"
-                size: Theme.iconSizeSmall
-                color: root.trackedStops.length === 0
-                    ? Theme.surfaceVariantText : Theme.surfaceText
-                anchors.verticalCenter: parent.verticalCenter
-            }
+        Item {
+            id: hpillRoot
+            implicitWidth: root._pillEmpty ? 0 : hpill.implicitWidth
+            implicitHeight: root._pillEmpty ? 0 : hpill.implicitHeight
 
             Row {
-                visible: root.mode === "connection"
-                spacing: Theme.spacingXS
-                anchors.verticalCenter: parent.verticalCenter
-                readonly property var next: (OebbTimetableService.journeys && OebbTimetableService.journeys.length > 0)
-                    ? OebbTimetableService.journeys[0] : null
-                readonly property var firstLeg: next ? ((next.legs || []).find(function(l){ return l && !l.walking }) || null) : null
+                id: hpill
+                spacing: Theme.spacingS
+
+                DankIcon {
+                    name: "train"
+                    size: Theme.iconSizeSmall
+                    color: root.trackedStops.length === 0
+                        ? Theme.surfaceVariantText : Theme.surfaceText
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
+                Row {
+                    visible: root.mode === "connection"
+                    spacing: Theme.spacingXS
+                    anchors.verticalCenter: parent.verticalCenter
+                    readonly property var next: (OebbTimetableService.journeys && OebbTimetableService.journeys.length > 0)
+                        ? OebbTimetableService.journeys[0] : null
+                    readonly property var firstLeg: next ? ((next.legs || []).find(function(l){ return l && !l.walking }) || null) : null
+
+                    StyledText {
+                        visible: !parent.next
+                        text: "No route"
+                        color: Theme.surfaceVariantText
+                        font.pixelSize: Theme.fontSizeMedium
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    LineBadge {
+                        visible: !!(parent.next && parent.firstLeg && parent.firstLeg.line)
+                        lineName: parent.firstLeg ? parent.firstLeg.line : ""
+                        lineProduct: parent.firstLeg ? (parent.firstLeg.product || "") : ""
+                        fontSize: Theme.fontSizeSmall
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    StyledText {
+                        visible: parent.next
+                        text: root.connectionPillText(parent.next)
+                        color: Theme.surfaceText
+                        font.pixelSize: Theme.fontSizeSmall
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
 
                 StyledText {
-                    visible: !parent.next
-                    text: "No route"
+                    visible: root.mode !== "connection" && root.trackedStops.length === 0
+                    text: "No stops"
                     color: Theme.surfaceVariantText
                     font.pixelSize: Theme.fontSizeMedium
                     anchors.verticalCenter: parent.verticalCenter
                 }
-                LineBadge {
-                    visible: !!(parent.next && parent.firstLeg && parent.firstLeg.line)
-                    lineName: parent.firstLeg ? parent.firstLeg.line : ""
-                    lineProduct: parent.firstLeg ? (parent.firstLeg.product || "") : ""
-                    fontSize: Theme.fontSizeSmall
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-                StyledText {
-                    visible: parent.next
-                    text: root.connectionPillText(parent.next)
-                    color: Theme.surfaceText
-                    font.pixelSize: Theme.fontSizeSmall
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-            }
 
-            StyledText {
-                visible: root.mode !== "connection" && root.trackedStops.length === 0
-                text: "No stops"
-                color: Theme.surfaceVariantText
-                font.pixelSize: Theme.fontSizeMedium
-                anchors.verticalCenter: parent.verticalCenter
-            }
+                Repeater {
+                    visible: root.mode !== "connection"
+                    model: root.mode === "connection"
+                        ? [] : (OebbTimetableService.departuresByStation || [])
+                    delegate: Row {
+                        id: stationChips
+                        required property var modelData
+                        required property int index
+                        spacing: Theme.spacingXS
+                        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
 
-            Repeater {
-                visible: root.mode !== "connection"
-                model: root.mode === "connection"
-                    ? [] : (OebbTimetableService.departuresByStation || [])
-                delegate: Row {
-                    id: stationChips
-                    required property var modelData
-                    required property int index
-                    spacing: Theme.spacingXS
-                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                        // Top 2 lines for this station
+                        Repeater {
+                            model: modelData.lines ? modelData.lines.slice(0, 2) : []
+                            delegate: Row {
+                                required property var modelData
+                                spacing: Theme.spacingXXS
+                                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
 
-                    // Top 2 lines for this station
-                    Repeater {
-                        model: modelData.lines ? modelData.lines.slice(0, 2) : []
-                        delegate: Row {
-                            required property var modelData
-                            spacing: Theme.spacingXXS
-                            anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-
-                            LineBadge {
-                                lineName: modelData.name
-                                lineProduct: modelData.product || ""
-                                fontSize: Theme.fontSizeSmall
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                            StyledText {
-                                text: (modelData.departures && modelData.departures.length > 0)
-                                    ? root.countdownText(modelData.departures[0].countdown)
-                                    : "—"
-                                color: Theme.surfaceText
-                                font.pixelSize: Theme.fontSizeSmall
-                                anchors.verticalCenter: parent.verticalCenter
+                                LineBadge {
+                                    lineName: modelData.name
+                                    lineProduct: modelData.product || ""
+                                    fontSize: Theme.fontSizeSmall
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                                StyledText {
+                                    text: (modelData.departures && modelData.departures.length > 0)
+                                        ? root.countdownText(modelData.departures[0].countdown)
+                                        : "—"
+                                    color: Theme.surfaceText
+                                    font.pixelSize: Theme.fontSizeSmall
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
                             }
                         }
-                    }
 
-                    // No departures yet for this station
-                    StyledText {
-                        visible: !modelData.lines || modelData.lines.length === 0
-                        text: modelData.stationName + " —"
-                        color: Theme.surfaceVariantText
-                        font.pixelSize: Theme.fontSizeSmall
-                        anchors.verticalCenter: parent.verticalCenter
+                        // No departures yet for this station
+                        StyledText {
+                            visible: !modelData.lines || modelData.lines.length === 0
+                            text: modelData.stationName + " —"
+                            color: Theme.surfaceVariantText
+                            font.pixelSize: Theme.fontSizeSmall
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
                     }
                 }
             }
@@ -253,20 +261,27 @@ PluginComponent {
     }
 
     verticalBarPill: Component {
-        Column {
-            spacing: Theme.spacingXXS
-            DankIcon {
-                name: "train"
-                size: Theme.iconSizeSmall
-                color: root.trackedStops.length === 0
-                    ? Theme.surfaceVariantText : Theme.surfaceText
-                anchors.horizontalCenter: parent.horizontalCenter
-            }
-            StyledText {
-                text: root.trackedStops.length.toString()
-                color: Theme.surfaceVariantText
-                font.pixelSize: Theme.fontSizeSmall
-                anchors.horizontalCenter: parent.horizontalCenter
+        Item {
+            id: vpillRoot
+            implicitWidth: root._pillEmpty ? 0 : vpill.implicitWidth
+            implicitHeight: root._pillEmpty ? 0 : vpill.implicitHeight
+
+            Column {
+                id: vpill
+                spacing: Theme.spacingXXS
+                DankIcon {
+                    name: "train"
+                    size: Theme.iconSizeSmall
+                    color: root.trackedStops.length === 0
+                        ? Theme.surfaceVariantText : Theme.surfaceText
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+                StyledText {
+                    text: root.trackedStops.length.toString()
+                    color: Theme.surfaceVariantText
+                    font.pixelSize: Theme.fontSizeSmall
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
             }
         }
     }
@@ -478,9 +493,10 @@ PluginComponent {
                             // Route summary
                             StyledText {
                                 width: connCol.width
-                                visible: root.fromStation !== null && root.toStation !== null
-                                text: (root.fromStation ? root.fromStation.name : "?")
-                                    + "  →  " + (root.toStation ? root.toStation.name : "?")
+                                visible: OebbTimetableService.activeConnection !== null
+                                readonly property var active: OebbTimetableService.activeConnection
+                                text: (active ? active.from.name : "?")
+                                    + "  →  " + (active ? active.to.name : "?")
                                 color: Theme.primary
                                 font.pixelSize: Theme.fontSizeMedium
                                 font.weight: Font.Bold
@@ -488,11 +504,12 @@ PluginComponent {
                                 wrapMode: Text.NoWrap
                             }
 
-                            // Empty state
+                            // Empty state: only when no connection is configured at all.
+                            // Configured-but-inactive connections render nothing.
                             StyledText {
                                 width: connCol.width
-                                visible: root.fromStation === null || root.toStation === null
-                                text: "Configure a From and To station in Settings."
+                                visible: OebbTimetableService.connections.length === 0
+                                text: "Add a connection in Settings."
                                 color: Theme.surfaceVariantText
                                 font.pixelSize: Theme.fontSizeSmall
                                 horizontalAlignment: Text.AlignHCenter
@@ -556,7 +573,7 @@ PluginComponent {
                                             size: Theme.iconSizeSmall
                                             color: Theme.surfaceVariantText
                                             anchors.verticalCenter: parent.verticalCenter
-                                            visible: root.fromStation !== null && root.toStation !== null
+                                            visible: OebbTimetableService.activeConnection !== null
                                         }
                                     }
 
